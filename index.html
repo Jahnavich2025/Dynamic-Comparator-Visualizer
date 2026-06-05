@@ -1,0 +1,940 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Dynamic Comparator Visualizer</title>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@400;700;900&family=Rajdhani:wght@300;400;600&display=swap" rel="stylesheet"/>
+<style>
+  :root {
+    --bg:        #050a0f;
+    --surface:   #0b141d;
+    --panel:     #0f1e2a;
+    --border:    #1a3a50;
+    --accent:    #00d4ff;
+    --accent2:   #ff6b35;
+    --green:     #39ff14;
+    --yellow:    #ffe066;
+    --muted:     #3a6080;
+    --text:      #c8e8ff;
+    --dim:       #4a7a9b;
+    --vdd:       #ff4466;
+    --gnd:       #44aaff;
+    --clk-col:   #ffe066;
+    --pmos-col:  #ff7eb3;
+    --nmos-col:  #7ec8ff;
+    --on:        #39ff14;
+    --off:       #1a3a50;
+    --glow: 0 0 18px #00d4ff55, 0 0 40px #00d4ff22;
+    --red-glow: 0 0 18px #ff446655;
+    --green-glow: 0 0 18px #39ff1466;
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Rajdhani', sans-serif;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* scanline overlay */
+  body::before {
+    content:'';
+    position:fixed; inset:0;
+    background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,212,255,0.015) 2px, rgba(0,212,255,0.015) 4px);
+    pointer-events:none; z-index:9999;
+  }
+
+  header {
+    background: linear-gradient(135deg, #0b1e2d 0%, #091520 100%);
+    border-bottom: 1px solid var(--border);
+    padding: 18px 28px 14px;
+    display: flex; align-items: flex-end; gap: 18px;
+    position: relative; overflow: hidden;
+  }
+  header::after {
+    content:'';
+    position:absolute; bottom:0; left:0; right:0; height:2px;
+    background: linear-gradient(90deg, transparent, var(--accent), var(--accent2), var(--accent), transparent);
+    animation: scanH 3s linear infinite;
+  }
+  @keyframes scanH { from{background-position:0 0} to{background-position:100% 0} }
+
+  .logo-block { display:flex; flex-direction:column; gap:2px; }
+  .logo-title {
+    font-family:'Orbitron', monospace; font-size:1.35rem; font-weight:900;
+    letter-spacing:3px; color:var(--accent);
+    text-shadow: 0 0 20px var(--accent), 0 0 40px #00d4ff44;
+  }
+  .logo-sub {
+    font-family:'Share Tech Mono', monospace; font-size:.7rem;
+    color:var(--dim); letter-spacing:2px;
+  }
+  .badge {
+    margin-left:auto; font-family:'Share Tech Mono', monospace;
+    font-size:.65rem; color:var(--accent2);
+    border:1px solid var(--accent2); padding:3px 10px; border-radius:2px;
+    text-transform:uppercase; letter-spacing:2px;
+    animation: blink 1.8s steps(1) infinite;
+  }
+  @keyframes blink { 0%,49%{opacity:1} 50%,100%{opacity:.3} }
+
+  .main-grid {
+    display: grid;
+    grid-template-columns: 300px 1fr;
+    grid-template-rows: auto 1fr;
+    gap: 0;
+    height: calc(100vh - 68px);
+  }
+
+  /* ── CONTROLS PANEL ── */
+  .controls {
+    grid-row: 1 / 3;
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; gap: 0;
+    overflow-y: auto;
+  }
+  .ctrl-section {
+    padding: 16px 18px;
+    border-bottom: 1px solid var(--border);
+  }
+  .ctrl-title {
+    font-family:'Orbitron', monospace; font-size:.62rem; font-weight:700;
+    letter-spacing:2.5px; color:var(--dim); text-transform:uppercase;
+    margin-bottom:14px;
+  }
+  .ctrl-row { margin-bottom:12px; }
+  .ctrl-label {
+    font-family:'Share Tech Mono', monospace; font-size:.72rem;
+    color:var(--muted); display:flex; justify-content:space-between;
+    margin-bottom:5px;
+  }
+  .ctrl-label span { color:var(--accent); }
+
+  input[type=range] {
+    -webkit-appearance:none; appearance:none;
+    width:100%; height:4px;
+    background: linear-gradient(90deg, var(--accent) var(--pct,50%), var(--border) var(--pct,50%));
+    border-radius:2px; outline:none; cursor:pointer;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance:none; width:14px; height:14px;
+    background:var(--accent); border-radius:50%;
+    box-shadow:0 0 8px var(--accent); cursor:pointer;
+  }
+
+  .toggle-group { display:flex; gap:6px; flex-wrap:wrap; }
+  .tog-btn {
+    font-family:'Share Tech Mono', monospace; font-size:.68rem;
+    padding:5px 12px; border:1px solid var(--border);
+    background:transparent; color:var(--dim); cursor:pointer;
+    border-radius:2px; transition:all .2s; letter-spacing:1px;
+  }
+  .tog-btn.active {
+    background:var(--accent); color:var(--bg);
+    border-color:var(--accent); box-shadow:0 0 10px var(--accent);
+  }
+  .tog-btn:hover:not(.active) { border-color:var(--muted); color:var(--text); }
+
+  .big-btn {
+    width:100%; padding:11px; font-family:'Orbitron', monospace;
+    font-size:.75rem; font-weight:700; letter-spacing:2px;
+    border:1px solid var(--accent); background:transparent;
+    color:var(--accent); cursor:pointer; border-radius:3px;
+    transition:all .2s; text-transform:uppercase; margin-top:4px;
+  }
+  .big-btn:hover { background:var(--accent); color:var(--bg); box-shadow:var(--glow); }
+  .big-btn.stop { border-color:var(--accent2); color:var(--accent2); }
+  .big-btn.stop:hover { background:var(--accent2); color:var(--bg); box-shadow:var(--red-glow); }
+
+  .status-box {
+    font-family:'Share Tech Mono', monospace; font-size:.68rem;
+    padding:10px 14px; border-radius:3px;
+    background: var(--panel); border: 1px solid var(--border);
+    line-height:1.7;
+  }
+  .status-row { display:flex; justify-content:space-between; }
+  .s-key { color:var(--dim); }
+  .s-val { color:var(--green); font-weight:600; }
+  .s-val.reset-col { color:var(--yellow); }
+  .s-val.eval-col  { color:var(--accent); }
+
+  /* ── CIRCUIT CANVAS ── */
+  .canvas-area {
+    background: var(--panel);
+    position:relative; overflow:hidden;
+    display:flex; flex-direction:column;
+  }
+
+  #circuit-svg {
+    width:100%; height:100%;
+    display:block;
+  }
+
+  /* ── WAVEFORM PANEL ── */
+  .waveform-area {
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    height: 220px;
+    position: relative;
+    display: flex; flex-direction: column;
+  }
+  .wave-header {
+    font-family:'Orbitron', monospace; font-size:.6rem; letter-spacing:2px;
+    color:var(--dim); padding:8px 16px 4px;
+    border-bottom:1px solid var(--border);
+    display:flex; gap:20px; align-items:center;
+  }
+  .wave-dot {
+    display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:5px;
+  }
+  #waveform-canvas { width:100%; flex:1; display:block; }
+
+  /* ── PHASE BADGE ── */
+  .phase-badge {
+    position:absolute; top:14px; right:18px;
+    font-family:'Orbitron', monospace; font-size:.85rem; font-weight:700;
+    padding:6px 20px; border-radius:3px; letter-spacing:3px;
+    transition: all .3s;
+  }
+  .phase-badge.reset {
+    background:#ffe06622; border:1px solid var(--yellow);
+    color:var(--yellow); box-shadow:0 0 15px #ffe06633;
+  }
+  .phase-badge.eval {
+    background:#00d4ff22; border:1px solid var(--accent);
+    color:var(--accent); box-shadow:var(--glow);
+  }
+
+  /* tooltip */
+  .tooltip {
+    position:fixed; pointer-events:none;
+    background:var(--surface); border:1px solid var(--accent);
+    color:var(--text); font-family:'Share Tech Mono',monospace;
+    font-size:.68rem; padding:8px 12px; border-radius:3px;
+    z-index:1000; max-width:220px; line-height:1.6;
+    opacity:0; transition:opacity .15s;
+    box-shadow:0 4px 20px #000a;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo-block">
+    <div class="logo-title">DYNCOMP-SIM</div>
+    <div class="logo-sub">CMOS DYNAMIC LATCHED COMPARATOR · VLSI VISUALIZER</div>
+  </div>
+  <div class="badge">● LIVE SIM</div>
+</header>
+
+<div class="main-grid">
+
+  <!-- CONTROLS -->
+  <div class="controls">
+
+    <div class="ctrl-section">
+      <div class="ctrl-title">Input Signals</div>
+      <div class="ctrl-row">
+        <div class="ctrl-label">V<sub>IN+</sub> (mV) <span id="vp-val">300</span></div>
+        <input type="range" id="vp" min="-500" max="500" value="300" step="10"/>
+      </div>
+      <div class="ctrl-row">
+        <div class="ctrl-label">V<sub>IN−</sub> (mV) <span id="vn-val">100</span></div>
+        <input type="range" id="vn" min="-500" max="500" value="100" step="10"/>
+      </div>
+      <div class="ctrl-row">
+        <div class="ctrl-label">ΔV = V+ − V− <span id="dv-val" style="color:var(--green)">200 mV</span></div>
+      </div>
+    </div>
+
+    <div class="ctrl-section">
+      <div class="ctrl-title">Clock Control</div>
+      <div class="ctrl-row">
+        <div class="ctrl-label">CLK Frequency <span id="freq-val">500 MHz</span></div>
+        <input type="range" id="freq" min="100" max="2000" value="500" step="100"/>
+      </div>
+      <div class="ctrl-row">
+        <div class="ctrl-label">Duty Cycle <span id="duty-val">50%</span></div>
+        <input type="range" id="duty" min="20" max="80" value="50" step="5"/>
+      </div>
+    </div>
+
+    <div class="ctrl-section">
+      <div class="ctrl-title">Simulation</div>
+      <div class="toggle-group" style="margin-bottom:12px">
+        <button class="tog-btn active" id="btn-auto" onclick="setMode('auto')">AUTO</button>
+        <button class="tog-btn" id="btn-manual" onclick="setMode('manual')">MANUAL</button>
+      </div>
+      <div id="manual-controls" style="display:none; margin-bottom:12px">
+        <div class="toggle-group">
+          <button class="tog-btn" onclick="manualClock(0)">CLK=0 (RESET)</button>
+          <button class="tog-btn" onclick="manualClock(1)">CLK=1 (EVAL)</button>
+        </div>
+      </div>
+      <button class="big-btn" id="run-btn" onclick="toggleRun()">▶ RUN</button>
+    </div>
+
+    <div class="ctrl-section">
+      <div class="ctrl-title">Live Status</div>
+      <div class="status-box">
+        <div class="status-row"><span class="s-key">PHASE</span><span class="s-val" id="st-phase">IDLE</span></div>
+        <div class="status-row"><span class="s-key">CLK</span><span class="s-val" id="st-clk">0</span></div>
+        <div class="status-row"><span class="s-key">OUT_P</span><span class="s-val" id="st-op">—</span></div>
+        <div class="status-row"><span class="s-key">OUT_N</span><span class="s-val" id="st-on">—</span></div>
+        <div class="status-row"><span class="s-key">DECISION</span><span class="s-val" id="st-dec">—</span></div>
+        <div class="status-row"><span class="s-key">CYCLES</span><span class="s-val" id="st-cyc">0</span></div>
+      </div>
+    </div>
+
+    <div class="ctrl-section">
+      <div class="ctrl-title">Legend</div>
+      <div style="font-family:'Share Tech Mono',monospace; font-size:.65rem; line-height:2; color:var(--dim)">
+        <div><span style="color:var(--pmos-col)">█</span> PMOS Transistor</div>
+        <div><span style="color:var(--nmos-col)">█</span> NMOS Transistor</div>
+        <div><span style="color:var(--vdd)">█</span> VDD Rail (1.8V)</div>
+        <div><span style="color:var(--gnd)">█</span> GND Rail (0V)</div>
+        <div><span style="color:var(--yellow)">█</span> Clock Signal</div>
+        <div><span style="color:var(--green)">█</span> Active / HIGH</div>
+        <div><span style="color:var(--muted)">█</span> Inactive / OFF</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CIRCUIT SVG -->
+  <div class="canvas-area" id="canvas-area">
+    <div class="phase-badge reset" id="phase-badge">RESET</div>
+    <svg id="circuit-svg" viewBox="0 0 720 460" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <filter id="glow-filter">
+          <feGaussianBlur stdDeviation="3" result="blur"/>
+          <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+        <filter id="strong-glow">
+          <feGaussianBlur stdDeviation="5" result="blur"/>
+          <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+        <marker id="arrowhead" markerWidth="6" markerHeight="6" refX="3" refY="3" orient="auto">
+          <path d="M0,0 L6,3 L0,6 Z" fill="#3a6080"/>
+        </marker>
+      </defs>
+
+      <!-- Background grid -->
+      <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse">
+        <path d="M20,0 L0,0 0,20" fill="none" stroke="#0f1e2a" stroke-width="0.5"/>
+      </pattern>
+      <rect width="720" height="460" fill="url(#grid)"/>
+
+      <!-- VDD rail -->
+      <line x1="60" y1="30" x2="660" y2="30" stroke="#ff4466" stroke-width="3" stroke-linecap="round"/>
+      <text x="30" y="35" font-family="Share Tech Mono" font-size="11" fill="#ff4466">VDD</text>
+      <text x="665" y="35" font-family="Share Tech Mono" font-size="11" fill="#ff4466">1.8V</text>
+
+      <!-- GND rail -->
+      <line x1="60" y1="430" x2="660" y2="430" stroke="#44aaff" stroke-width="3" stroke-linecap="round"/>
+      <text x="30" y="434" font-family="Share Tech Mono" font-size="11" fill="#44aaff">GND</text>
+
+      <!-- ═══ PMOS Reset Transistors (MP1, MP2) ═══ -->
+      <!-- MP1: Left output reset to VDD -->
+      <g id="mp1" class="transistor">
+        <line x1="240" y1="30" x2="240" y2="90" stroke="#ff7eb3" stroke-width="2.5" id="mp1-vdd"/>
+        <!-- PMOS symbol -->
+        <rect x="220" y="88" width="40" height="28" rx="3" fill="#1a0d14" stroke="#ff7eb3" stroke-width="1.5" id="mp1-body"/>
+        <circle cx="240" cy="80" r="5" fill="#ff7eb3" id="mp1-bubble"/>
+        <!-- Gate -->
+        <line x1="200" y1="102" x2="220" y2="102" stroke="#ffe066" stroke-width="2" id="mp1-gate"/>
+        <text x="180" y="106" font-family="Share Tech Mono" font-size="9" fill="#ffe066">CLK̄</text>
+        <!-- Drain to internal node -->
+        <line x1="240" y1="116" x2="240" y2="160" stroke="#ff7eb3" stroke-width="2" id="mp1-drain"/>
+        <text x="248" y="108" font-family="Rajdhani" font-size="10" fill="#ff7eb3" font-weight="600">MP1</text>
+      </g>
+
+      <!-- MP2: Right output reset to VDD -->
+      <g id="mp2" class="transistor">
+        <line x1="480" y1="30" x2="480" y2="90" stroke="#ff7eb3" stroke-width="2.5" id="mp2-vdd"/>
+        <rect x="460" y="88" width="40" height="28" rx="3" fill="#1a0d14" stroke="#ff7eb3" stroke-width="1.5" id="mp2-body"/>
+        <circle cx="480" cy="80" r="5" fill="#ff7eb3" id="mp2-bubble"/>
+        <line x1="500" y1="102" x2="520" y2="102" stroke="#ffe066" stroke-width="2" id="mp2-gate"/>
+        <text x="524" y="106" font-family="Share Tech Mono" font-size="9" fill="#ffe066">CLK̄</text>
+        <line x1="480" y1="116" x2="480" y2="160" stroke="#ff7eb3" stroke-width="2" id="mp2-drain"/>
+        <text x="488" y="108" font-family="Rajdhani" font-size="10" fill="#ff7eb3" font-weight="600">MP2</text>
+      </g>
+
+      <!-- ═══ Cross-coupled PMOS (MPC1, MPC2) – Latch ═══ -->
+      <!-- MPC1 -->
+      <g id="mpc1">
+        <rect x="200" y="158" width="40" height="28" rx="3" fill="#1a0d14" stroke="#ff7eb3" stroke-width="1.5" id="mpc1-body"/>
+        <circle cx="220" cy="150" r="5" fill="#ff7eb3" id="mpc1-bubble"/>
+        <line x1="220" y1="30" x2="220" y2="145" stroke="#ff7eb3" stroke-width="1.8" stroke-dasharray="4,3" id="mpc1-vdd"/>
+        <!-- gate from right output -->
+        <line x1="200" y1="172" x2="170" y2="172" stroke="#ff7eb3" stroke-width="1.5" id="mpc1-gate-wire"/>
+        <line x1="170" y1="172" x2="170" y2="200" stroke="#ff7eb3" stroke-width="1.5" id="mpc1-gate-down"/>
+        <line x1="220" y1="186" x2="220" y2="220" stroke="#ff7eb3" stroke-width="2" id="mpc1-drain"/>
+        <text x="155" y="168" font-family="Rajdhani" font-size="9" fill="#ff7eb3">MPC1</text>
+      </g>
+
+      <!-- MPC2 -->
+      <g id="mpc2">
+        <rect x="480" y="158" width="40" height="28" rx="3" fill="#1a0d14" stroke="#ff7eb3" stroke-width="1.5" id="mpc2-body"/>
+        <circle cx="500" cy="150" r="5" fill="#ff7eb3" id="mpc2-bubble"/>
+        <line x1="500" y1="30" x2="500" y2="145" stroke="#ff7eb3" stroke-width="1.8" stroke-dasharray="4,3" id="mpc2-vdd"/>
+        <line x1="520" y1="172" x2="550" y2="172" stroke="#ff7eb3" stroke-width="1.5" id="mpc2-gate-wire"/>
+        <line x1="550" y1="172" x2="550" y2="200" stroke="#ff7eb3" stroke-width="1.5" id="mpc2-gate-down"/>
+        <line x1="500" y1="186" x2="500" y2="220" stroke="#ff7eb3" stroke-width="2" id="mpc2-drain"/>
+        <text x="528" y="168" font-family="Rajdhani" font-size="9" fill="#ff7eb3">MPC2</text>
+      </g>
+
+      <!-- ═══ Internal nodes (OUT_P, OUT_N) ═══ -->
+      <!-- OUT_P node circle -->
+      <circle id="node-outp" cx="240" cy="220" r="7" fill="#1a3a50" stroke="#00d4ff" stroke-width="2"/>
+      <text x="200" y="232" font-family="Share Tech Mono" font-size="9" fill="#00d4ff">OUT_P</text>
+
+      <!-- OUT_N node circle -->
+      <circle id="node-outn" cx="480" cy="220" r="7" fill="#1a3a50" stroke="#00d4ff" stroke-width="2"/>
+      <text x="488" y="232" font-family="Share Tech Mono" font-size="9" fill="#00d4ff">OUT_N</text>
+
+      <!-- Cross coupling lines -->
+      <line x1="247" y1="220" x2="370" y2="220" stroke="#3a6080" stroke-width="1.5" stroke-dasharray="5,4" id="cross-wire-1"/>
+      <line x1="370" y1="220" x2="370" y2="172" stroke="#3a6080" stroke-width="1.5" stroke-dasharray="5,4" id="cross-wire-2"/>
+      <!-- right side cross -->
+      <line x1="473" y1="220" x2="350" y2="220" stroke="#3a6080" stroke-width="1.5" stroke-dasharray="5,4" id="cross-wire-3"/>
+      <line x1="350" y1="220" x2="350" y2="172" stroke="#3a6080" stroke-width="1.5" stroke-dasharray="5,4" id="cross-wire-4"/>
+
+      <!-- OUT_P to MPC2 gate -->
+      <line x1="370" y1="172" x2="480" y2="172" stroke="#3a6080" stroke-width="1.5" stroke-dasharray="5,4" id="cross-to-mpc2"/>
+      <!-- OUT_N to MPC1 gate -->
+      <line x1="350" y1="172" x2="220" y2="172" stroke="#3a6080" stroke-width="1.5" stroke-dasharray="5,4" id="cross-to-mpc1"/>
+
+      <!-- Vertical from OUT nodes to NMOS input -->
+      <line x1="240" y1="227" x2="240" y2="270" stroke="#7ec8ff" stroke-width="2" id="wire-outp-nmos"/>
+      <line x1="480" y1="227" x2="480" y2="270" stroke="#7ec8ff" stroke-width="2" id="wire-outn-nmos"/>
+
+      <!-- ═══ NMOS Input transistors (MN1, MN2) ═══ -->
+      <g id="mn1">
+        <rect x="220" y="268" width="40" height="28" rx="3" fill="#0d1520" stroke="#7ec8ff" stroke-width="1.5" id="mn1-body"/>
+        <!-- Gate = VIN+ -->
+        <line x1="200" y1="282" x2="220" y2="282" stroke="#7ec8ff" stroke-width="2" id="mn1-gate"/>
+        <text x="148" y="286" font-family="Share Tech Mono" font-size="9" fill="#7ec8ff">VIN+</text>
+        <line x1="240" y1="296" x2="240" y2="330" stroke="#7ec8ff" stroke-width="2" id="mn1-src"/>
+        <text x="248" y="286" font-family="Rajdhani" font-size="10" fill="#7ec8ff" font-weight="600">MN1</text>
+      </g>
+
+      <g id="mn2">
+        <rect x="460" y="268" width="40" height="28" rx="3" fill="#0d1520" stroke="#7ec8ff" stroke-width="1.5" id="mn2-body"/>
+        <line x1="500" y1="282" x2="520" y2="282" stroke="#7ec8ff" stroke-width="2" id="mn2-gate"/>
+        <text x="524" y="286" font-family="Share Tech Mono" font-size="9" fill="#7ec8ff">VIN−</text>
+        <line x1="480" y1="296" x2="480" y2="330" stroke="#7ec8ff" stroke-width="2" id="mn2-src"/>
+        <text x="488" y="286" font-family="Rajdhani" font-size="10" fill="#7ec8ff" font-weight="600">MN2</text>
+      </g>
+
+      <!-- ═══ Tail NMOS (MNT) – clocked ═══ -->
+      <line x1="240" y1="330" x2="360" y2="330" stroke="#7ec8ff" stroke-width="2" id="wire-tail-l"/>
+      <line x1="480" y1="330" x2="360" y2="330" stroke="#7ec8ff" stroke-width="2" id="wire-tail-r"/>
+
+      <g id="mnt">
+        <rect x="340" y="330" width="40" height="28" rx="3" fill="#0d1520" stroke="#ffe066" stroke-width="2" id="mnt-body"/>
+        <line x1="300" y1="344" x2="340" y2="344" stroke="#ffe066" stroke-width="2" id="mnt-gate"/>
+        <text x="256" y="348" font-family="Share Tech Mono" font-size="9" fill="#ffe066">CLK</text>
+        <line x1="360" y1="358" x2="360" y2="395" stroke="#ffe066" stroke-width="2" id="mnt-src"/>
+        <text x="368" y="348" font-family="Rajdhani" font-size="10" fill="#ffe066" font-weight="600">MNT</text>
+      </g>
+
+      <!-- MNT drain to GND -->
+      <line x1="360" y1="395" x2="360" y2="430" stroke="#44aaff" stroke-width="2" id="wire-gnd"/>
+
+      <!-- ═══ Output labels ═══ -->
+      <g id="output-p-label">
+        <line x1="240" y1="220" x2="130" y2="220" stroke="#00d4ff" stroke-width="1.5" stroke-dasharray="3,3"/>
+        <rect x="60" y="210" width="65" height="20" rx="2" fill="#0b141d" stroke="#00d4ff" stroke-width="1"/>
+        <text id="lbl-outp" x="92" y="224" font-family="Share Tech Mono" font-size="10" fill="#00d4ff" text-anchor="middle">OUT_P: —</text>
+      </g>
+      <g id="output-n-label">
+        <line x1="480" y1="220" x2="590" y2="220" stroke="#00d4ff" stroke-width="1.5" stroke-dasharray="3,3"/>
+        <rect x="592" y="210" width="65" height="20" rx="2" fill="#0b141d" stroke="#00d4ff" stroke-width="1"/>
+        <text id="lbl-outn" x="624" y="224" font-family="Share Tech Mono" font-size="10" fill="#00d4ff" text-anchor="middle">OUT_N: —</text>
+      </g>
+
+      <!-- ═══ Decision output ═══ -->
+      <g id="decision-box">
+        <rect x="295" y="440" width="130" height="0" rx="3" fill="#0f1e2a" stroke="#39ff14" stroke-width="0" id="dec-rect"/>
+        <text id="dec-text" x="360" y="455" font-family="Orbitron" font-size="0" fill="#39ff14" text-anchor="middle" font-weight="700"/>
+      </g>
+
+      <!-- CLK waveform indicator (top right of circuit) -->
+      <g id="clk-indicator" transform="translate(560,50)">
+        <rect x="0" y="0" width="100" height="35" rx="3" fill="#0b141d" stroke="#ffe066" stroke-width="1"/>
+        <text x="5" y="12" font-family="Share Tech Mono" font-size="8" fill="#ffe066">CLK</text>
+        <polyline id="clk-wave" points="10,25 10,10 30,10 30,25 50,25 50,10 70,10 70,25 90,25" fill="none" stroke="#ffe066" stroke-width="2"/>
+        <circle id="clk-pos" cx="10" cy="25" r="3" fill="#ffe066"/>
+      </g>
+
+      <!-- annotation arrows -->
+      <text x="280" y="455" font-family="Rajdhani" font-size="9" fill="#3a6080">↑ Regenerative Feedback</text>
+    </svg>
+  </div>
+
+  <!-- WAVEFORM -->
+  <div class="waveform-area">
+    <div class="wave-header">
+      <span><span class="wave-dot" style="background:var(--yellow)"></span>CLK</span>
+      <span><span class="wave-dot" style="background:var(--accent)"></span>OUT_P</span>
+      <span><span class="wave-dot" style="background:var(--accent2)"></span>OUT_N</span>
+      <span><span class="wave-dot" style="background:var(--green)"></span>DECISION</span>
+      <span style="margin-left:auto; font-size:.6rem; color:var(--muted)">TIME →</span>
+    </div>
+    <canvas id="waveform-canvas"></canvas>
+  </div>
+
+</div>
+
+<div class="tooltip" id="tooltip"></div>
+
+<script>
+// ──────────────────────────────────────────────
+//  STATE
+// ──────────────────────────────────────────────
+const state = {
+  running: false,
+  mode: 'auto',         // 'auto' | 'manual'
+  clk: 0,
+  phase: 'IDLE',        // IDLE | RESET | EVAL
+  outP: 0.9,
+  outN: 0.9,
+  decision: null,
+  cycles: 0,
+  ticks: 0,
+  halfCycleTicks: 0,
+  tickInHalf: 0,
+};
+
+// Waveform history
+const WAVE_LEN = 320;
+const waves = {
+  clk:  new Float32Array(WAVE_LEN),
+  outP: new Float32Array(WAVE_LEN),
+  outN: new Float32Array(WAVE_LEN),
+  dec:  new Float32Array(WAVE_LEN),
+};
+let wavePtr = 0;
+
+// ──────────────────────────────────────────────
+//  CONTROLS
+// ──────────────────────────────────────────────
+function getVP()    { return +document.getElementById('vp').value; }
+function getVN()    { return +document.getElementById('vn').value; }
+function getFreq()  { return +document.getElementById('freq').value; }
+function getDuty()  { return +document.getElementById('duty').value / 100; }
+
+function updateSlider(id, unit='') {
+  const el = document.getElementById(id);
+  const valEl = document.getElementById(id+'-val');
+  const min = +el.min, max = +el.max, val = +el.value;
+  el.style.setProperty('--pct', ((val-min)/(max-min)*100)+'%');
+  valEl.textContent = val + unit;
+}
+
+document.getElementById('vp').addEventListener('input', () => { updateSlider('vp','mV'); updateDV(); });
+document.getElementById('vn').addEventListener('input', () => { updateSlider('vn','mV'); updateDV(); });
+document.getElementById('freq').addEventListener('input', () => {
+  updateSlider('freq',' MHz');
+  recalcTiming();
+});
+document.getElementById('duty').addEventListener('input', () => {
+  updateSlider('duty','%');
+  recalcTiming();
+});
+
+function updateDV() {
+  const dv = getVP() - getVN();
+  const el = document.getElementById('dv-val');
+  el.textContent = (dv >= 0 ? '+' : '') + dv + ' mV';
+  el.style.color = dv > 0 ? 'var(--green)' : dv < 0 ? 'var(--accent2)' : 'var(--yellow)';
+}
+
+function recalcTiming() {
+  const freq = getFreq(); // MHz
+  const period_ms = 1000 / (freq * 1e6) * 1e3; // in ms — too fast for real, scale for viz
+  // We simulate: 1 cycle = ~60 animation frames, scaled by frequency
+  // Base: 500MHz = 60 frames/cycle → 500/500 * 60
+  state.halfCycleTicks = Math.max(8, Math.round((500 / freq) * 40));
+}
+
+function setMode(m) {
+  state.mode = m;
+  document.getElementById('btn-auto').classList.toggle('active', m==='auto');
+  document.getElementById('btn-manual').classList.toggle('active', m==='manual');
+  document.getElementById('manual-controls').style.display = m==='manual' ? 'block':'none';
+}
+
+function manualClock(v) {
+  if (!state.running) return;
+  state.clk = v;
+  stepPhysics();
+  updateUI();
+}
+
+function toggleRun() {
+  state.running = !state.running;
+  const btn = document.getElementById('run-btn');
+  if (state.running) {
+    btn.textContent = '■ STOP';
+    btn.classList.add('stop');
+    state.phase = 'RESET';
+    recalcTiming();
+    loop();
+  } else {
+    btn.textContent = '▶ RUN';
+    btn.classList.remove('stop');
+    state.phase = 'IDLE';
+    updateUI();
+  }
+}
+
+// ──────────────────────────────────────────────
+//  SIMULATION PHYSICS
+// ──────────────────────────────────────────────
+let rafId = null;
+function loop() {
+  if (!state.running) return;
+  if (state.mode === 'auto') {
+    tickAuto();
+  }
+  updateUI();
+  renderWaveform();
+  rafId = requestAnimationFrame(loop);
+}
+
+function tickAuto() {
+  state.tickInHalf++;
+  state.ticks++;
+
+  const half = state.halfCycleTicks;
+  const dutyHalf = Math.round(getDuty() * half * 2);
+
+  if (state.tickInHalf === 1) {
+    // transition
+    if (state.clk === 0) {
+      state.clk = 1;
+      state.phase = 'EVAL';
+    } else {
+      state.clk = 0;
+      state.phase = 'RESET';
+      state.cycles++;
+    }
+  }
+
+  const switchAt = state.clk === 1 ? dutyHalf : (half * 2 - dutyHalf);
+  if (state.tickInHalf >= switchAt) {
+    state.tickInHalf = 0;
+  }
+
+  stepPhysics();
+  recordWave();
+}
+
+function stepPhysics() {
+  const vp = getVP(), vn = getVN();
+  const dv = vp - vn; // differential input mV
+
+  if (state.clk === 0) {
+    // RESET phase: both outputs pre-charged to VDD/2 = 0.9V
+    state.phase = 'RESET';
+    state.outP = lerp(state.outP, 0.9, 0.25);
+    state.outN = lerp(state.outN, 0.9, 0.25);
+    state.decision = null;
+  } else {
+    // EVAL phase: regenerative feedback
+    state.phase = 'EVAL';
+    const speed = 0.12 + Math.abs(dv) / 5000; // larger ΔV → faster decision
+    if (dv > 0) {
+      // VIN+ > VIN- → OUT_P pulls HIGH, OUT_N pulls LOW
+      state.outP = lerp(state.outP, 1.8, speed);
+      state.outN = lerp(state.outN, 0.0, speed);
+    } else if (dv < 0) {
+      state.outP = lerp(state.outP, 0.0, speed);
+      state.outN = lerp(state.outN, 1.8, speed);
+    } else {
+      // metastable - random walk
+      state.outP = lerp(state.outP, 0.9 + (Math.random()-0.5)*0.4, 0.05);
+      state.outN = lerp(state.outN, 0.9 + (Math.random()-0.5)*0.4, 0.05);
+    }
+    // Decision threshold 0.9V = VDD/2
+    if (state.outP > 1.35 && state.outN < 0.45) state.decision = 'HIGH';
+    else if (state.outN > 1.35 && state.outP < 0.45) state.decision = 'LOW';
+    else state.decision = null;
+  }
+}
+
+function lerp(a, b, t) { return a + (b-a)*t; }
+
+function recordWave() {
+  waves.clk[wavePtr]  = state.clk;
+  waves.outP[wavePtr] = state.outP / 1.8;
+  waves.outN[wavePtr] = state.outN / 1.8;
+  waves.dec[wavePtr]  = state.decision === 'HIGH' ? 1 : state.decision === 'LOW' ? -1 : 0;
+  wavePtr = (wavePtr + 1) % WAVE_LEN;
+}
+
+// ──────────────────────────────────────────────
+//  UI UPDATES
+// ──────────────────────────────────────────────
+function updateUI() {
+  const { phase, clk, outP, outN, decision, cycles } = state;
+
+  // Phase badge
+  const badge = document.getElementById('phase-badge');
+  badge.textContent = phase;
+  badge.className = 'phase-badge ' + (phase==='EVAL'?'eval':'reset');
+
+  // Status
+  document.getElementById('st-phase').textContent = phase;
+  document.getElementById('st-phase').className = 's-val ' + (phase==='EVAL'?'eval-col':'reset-col');
+  document.getElementById('st-clk').textContent = clk;
+  document.getElementById('st-op').textContent = outP.toFixed(3) + ' V';
+  document.getElementById('st-on').textContent = outN.toFixed(3) + ' V';
+  document.getElementById('st-cyc').textContent = cycles;
+
+  const decEl = document.getElementById('st-dec');
+  if (decision) {
+    decEl.textContent = decision;
+    decEl.style.color = decision==='HIGH' ? 'var(--green)' : 'var(--accent2)';
+  } else {
+    decEl.textContent = phase === 'RESET' ? 'PRE-CHG' : 'REGEN...';
+    decEl.style.color = 'var(--yellow)';
+  }
+
+  // SVG highlights
+  updateCircuitSVG();
+}
+
+function updateCircuitSVG() {
+  const clk = state.clk, phase = state.phase;
+  const outP = state.outP, outN = state.outN;
+  const VDD = 1.8;
+
+  // ── Color helpers ──
+  const nodeColor = (v) => {
+    const t = v / VDD;
+    if (t > 0.7) return `hsl(${120}, 100%, ${40 + t*20}%)`;   // green (high)
+    if (t < 0.3) return `hsl(${210}, 100%, ${30 + t*20}%)`;   // blue (low)
+    return `hsl(${50}, 80%, 50%)`;                              // yellow (mid)
+  };
+  const wireAlpha = (active) => active ? 1.0 : 0.25;
+  const bodyFill  = (active) => active ? '#1a2530' : '#0d0d12';
+
+  // RESET transistors (MP1, MP2) → ON when CLK=0 (clock bar = high)
+  const mpOn = clk === 0;
+  styleT('mp1-body', mpOn ? '#ff7eb3' : '#3a1a28', mpOn ? 2.5 : 1.5);
+  styleT('mp2-body', mpOn ? '#ff7eb3' : '#3a1a28', mpOn ? 2.5 : 1.5);
+  setOpacity('mp1-vdd', mpOn ? 1 : 0.3);
+  setOpacity('mp2-vdd', mpOn ? 1 : 0.3);
+
+  // MNT (tail NMOS) → ON when CLK=1
+  const mntOn = clk === 1;
+  styleT('mnt-body', mntOn ? '#ffe066' : '#2a2000', mntOn ? 2.5 : 1.5);
+  setOpacity('mnt-src', mntOn ? 1 : 0.3);
+  setOpacity('wire-gnd', mntOn ? 1 : 0.3);
+
+  // Input NMOS (MN1, MN2) → conducting in EVAL
+  const mnOn = clk === 1;
+  styleT('mn1-body', mnOn ? '#7ec8ff' : '#0d1a28', mnOn ? 2 : 1.5);
+  styleT('mn2-body', mnOn ? '#7ec8ff' : '#0d1a28', mnOn ? 2 : 1.5);
+
+  // Output nodes
+  const nc_P = nodeColor(outP), nc_N = nodeColor(outN);
+  setFill('node-outp', nc_P);
+  setFill('node-outn', nc_N);
+
+  // Cross-coupled PMOS highlights based on output
+  const mpc1Active = outN < 0.9 && clk === 1;  // MPC1 on when OUT_N low
+  const mpc2Active = outP < 0.9 && clk === 1;
+  styleT('mpc1-body', mpc1Active ? '#ff7eb3' : '#1a0d14', mpc1Active ? 2 : 1.5);
+  styleT('mpc2-body', mpc2Active ? '#ff7eb3' : '#1a0d14', mpc2Active ? 2 : 1.5);
+
+  // Output labels
+  const op = document.getElementById('lbl-outp');
+  const on = document.getElementById('lbl-outn');
+  op.textContent = 'OUT_P: ' + outP.toFixed(2) + 'V';
+  on.textContent = 'OUT_N: ' + outN.toFixed(2) + 'V';
+  op.setAttribute('fill', nc_P);
+  on.setAttribute('fill', nc_N);
+
+  // Decision text (animate in eval with decision)
+  const dr = document.getElementById('dec-rect');
+  const dt = document.getElementById('dec-text');
+  if (state.decision && clk === 1) {
+    dt.textContent = '◀ ' + state.decision + ' ▶';
+    dt.setAttribute('font-size', '13');
+    dr.setAttribute('height', '18');
+    dr.setAttribute('stroke-width', '1.5');
+    dt.setAttribute('fill', state.decision==='HIGH' ? '#39ff14' : '#ff6b35');
+  } else {
+    dt.setAttribute('font-size', '0');
+    dr.setAttribute('height', '0');
+    dr.setAttribute('stroke-width', '0');
+  }
+
+  // CLK wave indicator position
+  const halfLen = state.halfCycleTicks;
+  const pos = Math.min(90, Math.round((state.tickInHalf / halfLen) * 90));
+  document.getElementById('clk-pos').setAttribute('cx', 10 + pos);
+  document.getElementById('clk-pos').setAttribute('cy', clk ? 10 : 25);
+
+  // Cross-coupling wire color (active in EVAL)
+  const ccColor = clk === 1 ? '#00d4ff' : '#1a3a50';
+  const ccW = clk === 1 ? 2 : 1;
+  ['cross-wire-1','cross-wire-2','cross-wire-3','cross-wire-4','cross-to-mpc1','cross-to-mpc2'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) { el.setAttribute('stroke', ccColor); el.setAttribute('stroke-width', ccW); }
+  });
+}
+
+function styleT(id, stroke, sw) {
+  const el = document.getElementById(id);
+  if (el) { el.setAttribute('stroke', stroke); el.setAttribute('stroke-width', sw); }
+}
+function setOpacity(id, v) {
+  const el = document.getElementById(id);
+  if (el) el.setAttribute('opacity', v);
+}
+function setFill(id, v) {
+  const el = document.getElementById(id);
+  if (el) el.setAttribute('fill', v);
+}
+
+// ──────────────────────────────────────────────
+//  WAVEFORM RENDERER
+// ──────────────────────────────────────────────
+function renderWaveform() {
+  const canvas = document.getElementById('waveform-canvas');
+  const dpr = window.devicePixelRatio || 1;
+  const W = canvas.clientWidth, H = canvas.clientHeight;
+  if (canvas.width !== W*dpr || canvas.height !== H*dpr) {
+    canvas.width = W*dpr; canvas.height = H*dpr;
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0,0,W,H);
+
+  // BG
+  ctx.fillStyle = '#070e14';
+  ctx.fillRect(0,0,W,H);
+
+  // Grid
+  ctx.strokeStyle = '#0f1e2a';
+  ctx.lineWidth = 1;
+  for (let x = 0; x < W; x += 40) {
+    ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,H); ctx.stroke();
+  }
+  for (let y = 0; y < H; y += 30) {
+    ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(W,y); ctx.stroke();
+  }
+
+  const rowH = H / 4;
+  const channels = [
+    { data: waves.clk,  color: '#ffe066', label: 'CLK',   row: 0, range: [0,1] },
+    { data: waves.outP, color: '#00d4ff', label: 'OUT_P', row: 1, range: [0,1] },
+    { data: waves.outN, color: '#ff6b35', label: 'OUT_N', row: 2, range: [0,1] },
+    { data: waves.dec,  color: '#39ff14', label: 'DEC',   row: 3, range: [-1,1] },
+  ];
+
+  channels.forEach(ch => {
+    const yOff = ch.row * rowH;
+    const pad = 8;
+    const yH = rowH - pad*2;
+    const [rMin, rMax] = ch.range;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, yOff, W, rowH);
+    ctx.clip();
+
+    // Label
+    ctx.fillStyle = ch.color + '99';
+    ctx.font = `600 9px "Share Tech Mono"`;
+    ctx.fillText(ch.label, 4, yOff + 14);
+
+    // Baseline
+    ctx.strokeStyle = ch.color + '22';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([2,4]);
+    const mid = yOff + pad + yH * 0.5;
+    ctx.beginPath(); ctx.moveTo(50,mid); ctx.lineTo(W,mid); ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Signal
+    ctx.beginPath();
+    ctx.strokeStyle = ch.color;
+    ctx.lineWidth = 1.8;
+    ctx.shadowColor = ch.color;
+    ctx.shadowBlur = 4;
+
+    let first = true;
+    for (let i = 0; i < WAVE_LEN; i++) {
+      const idx = (wavePtr + i) % WAVE_LEN;
+      const v = ch.data[idx];
+      const x = 50 + (i / WAVE_LEN) * (W - 54);
+      const norm = (v - rMin) / (rMax - rMin);
+      const y = yOff + pad + (1 - norm) * yH;
+      if (first) { ctx.moveTo(x,y); first=false; } else ctx.lineTo(x,y);
+    }
+    ctx.stroke();
+    ctx.restore();
+
+    // Row separator
+    ctx.strokeStyle = '#0f1e2a';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(0, yOff + rowH - 1); ctx.lineTo(W, yOff + rowH - 1); ctx.stroke();
+  });
+}
+
+// ──────────────────────────────────────────────
+//  TOOLTIPS on SVG transistors
+// ──────────────────────────────────────────────
+const TIP_DATA = {
+  'mp1-body':  'MP1 — PMOS Reset\nActs as pull-up load.\nON during RESET (CLK̄=1).\nPre-charges OUT_P to VDD.',
+  'mp2-body':  'MP2 — PMOS Reset\nSymmetric to MP1.\nPre-charges OUT_N to VDD.',
+  'mpc1-body': 'MPC1 — Cross-Coupled PMOS\nGate driven by OUT_N.\nProvides regenerative +feedback\naccelerating the latch decision.',
+  'mpc2-body': 'MPC2 — Cross-Coupled PMOS\nGate driven by OUT_P.\nSymmetric regenerative path.',
+  'mn1-body':  'MN1 — Input NMOS (VIN+)\nDifferential input transistor.\nGate = VIN+. Stronger pull-down\nwhen VIN+ > VIN−.',
+  'mn2-body':  'MN2 — Input NMOS (VIN−)\nDifferential input transistor.\nGate = VIN−. Stronger pull-down\nwhen VIN− > VIN+.',
+  'mnt-body':  'MNT — Tail NMOS (Clock)\nGated by CLK. Controls when\nevaluation begins. OFF during\nRESET, ON during EVAL.',
+};
+
+const tooltip = document.getElementById('tooltip');
+document.querySelectorAll('[id$="-body"]').forEach(el => {
+  el.style.cursor = 'pointer';
+  el.addEventListener('mouseenter', (e) => {
+    const tip = TIP_DATA[el.id];
+    if (!tip) return;
+    tooltip.innerHTML = tip.replace(/\n/g,'<br>');
+    tooltip.style.opacity = '1';
+  });
+  el.addEventListener('mousemove', (e) => {
+    tooltip.style.left = (e.clientX + 14) + 'px';
+    tooltip.style.top  = (e.clientY - 10) + 'px';
+  });
+  el.addEventListener('mouseleave', () => { tooltip.style.opacity = '0'; });
+});
+
+// ──────────────────────────────────────────────
+//  INIT
+// ──────────────────────────────────────────────
+['vp','vn'].forEach(id => updateSlider(id,'mV'));
+updateSlider('freq',' MHz');
+updateSlider('duty','%');
+updateDV();
+recalcTiming();
+renderWaveform();
+updateUI();
+
+// Initial state render
+setInterval(() => {
+  if (!state.running) renderWaveform();
+}, 200);
+</script>
+</body>
+</html>
